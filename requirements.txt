@@ -5,3 +5,4 @@ plotly
 python-dotenv
 requests
 boto3
+streamlit-autorefresh

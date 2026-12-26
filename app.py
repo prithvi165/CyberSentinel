@@ -2,96 +2,60 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-import plotly.graph_objects as go
-from datetime import datetime, timedelta
-import random
+import ipaddress
 
-# ---------------- PAGE CONFIG ----------------
+from streamlit_autorefresh import st_autorefresh
 
-st.set_page_config(
-    page_title="CyberSentinel | Security Operations",
-    page_icon="🛡️",
-    layout="wide",
-    initial_sidebar_state="expanded"
+from services.database import (
+    initialize_database,
+    insert_event,
+    get_events,
+    get_event_count,
+    update_event_status,
+    clear_events
 )
 
-# ---------------- DEMO DATA ----------------
+from modules.event_engine import (
+    generate_event,
+    create_custom_event
+)
 
-random.seed(42)
+# ---------------- CONFIGURATION ----------------
 
-events = [
-    {
-        "Time": "15:42:10",
-        "Source IP": "185.220.101.45",
-        "Event": "Suspicious Login",
-        "Severity": "Critical",
-        "Module": "Cloud Security",
-        "Status": "Investigating"
-    },
-    {
-        "Time": "15:39:25",
-        "Source IP": "103.25.45.12",
-        "Event": "Multiple Failed Logins",
-        "Severity": "High",
-        "Module": "SOC",
-        "Status": "Open"
-    },
-    {
-        "Time": "15:35:18",
-        "Source IP": "8.8.8.8",
-        "Event": "DNS Request",
-        "Severity": "Low",
-        "Module": "Network",
-        "Status": "Resolved"
-    },
-    {
-        "Time": "15:29:44",
-        "Source IP": "45.142.212.61",
-        "Event": "Suspicious IP Activity",
-        "Severity": "High",
-        "Module": "OSINT",
-        "Status": "Open"
-    },
-    {
-        "Time": "15:21:09",
-        "Source IP": "192.168.1.10",
-        "Event": "Cloud Resource Access",
-        "Severity": "Medium",
-        "Module": "AWS",
-        "Status": "Resolved"
-    },
-    {
-        "Time": "15:18:30",
-        "Source IP": "91.240.118.172",
-        "Event": "Port Scan Simulation",
-        "Severity": "Medium",
-        "Module": "SOC",
-        "Status": "Investigating"
-    }
-]
+st.set_page_config(
+    page_title="CyberSentinel | Live SOC",
+    page_icon="🛡️",
+    layout="wide"
+)
 
-df = pd.DataFrame(events)
+initialize_database()
 
-# ---------------- CUSTOM CSS ----------------
+# ---------------- LIVE REFRESH ----------------
+
+st_autorefresh(
+    interval=3000,
+    key="soc_refresh"
+)
+
+# ---------------- CUSTOM THEME ----------------
 
 st.markdown("""
 <style>
-
 .stApp {
-    background-color: #080d18;
+    background: #080d18;
     color: #e6edf7;
 }
 
 [data-testid="stSidebar"] {
-    background-color: #0c1424;
-    border-right: 1px solid #1e293b;
+    background: #0c1424;
+    border-right: 1px solid #23344e;
 }
 
 [data-testid="stMetric"] {
     background: #111c2e;
     border: 1px solid #23344e;
-    padding: 18px;
     border-radius: 12px;
+    padding: 18px;
 }
 
 [data-testid="stMetricValue"] {
@@ -102,34 +66,9 @@ h1, h2, h3 {
     color: #f1f5f9 !important;
 }
 
-p, label {
-    color: #aab8cc;
-}
-
-div[data-testid="stDataFrame"] {
-    border: 1px solid #23344e;
-    border-radius: 10px;
-}
-
-.status-card {
-    background: #111c2e;
-    border: 1px solid #23344e;
-    border-radius: 12px;
-    padding: 16px;
-    margin-bottom: 12px;
-}
-
-.online {
-    color: #22c55e;
-    font-weight: bold;
-}
-
-.demo {
-    background: #302512;
-    color: #fbbf24;
-    padding: 6px 12px;
-    border-radius: 6px;
-    font-size: 12px;
+.stButton button {
+    border-radius: 8px;
+    font-weight: 600;
 }
 
 </style>
@@ -140,7 +79,8 @@ div[data-testid="stDataFrame"] {
 with st.sidebar:
 
     st.markdown("# 🛡️ CyberSentinel")
-    st.caption("UNIFIED SECURITY INTELLIGENCE")
+
+    st.caption("UNIFIED SECURITY OPERATIONS")
 
     st.divider()
 
@@ -148,10 +88,9 @@ with st.sidebar:
         "NAVIGATION",
         [
             "SOC Overview",
-            "Cloud Security",
-            "OSINT Intelligence",
-            "Threat Detection",
-            "Event Explorer"
+            "Event Explorer",
+            "Event Simulator",
+            "System Information"
         ]
     )
 
@@ -159,34 +98,40 @@ with st.sidebar:
 
     st.markdown("### SYSTEM STATUS")
 
-    st.markdown(
-        '<div class="status-card">'
-        '<span class="online">● Application Online</span><br><br>'
-        '<span style="color:#fbbf24">● DEMO DATA MODE</span>'
-        '</div>',
-        unsafe_allow_html=True
-    )
+    st.success("● Application Online")
 
-    st.caption("CyberSentinel v1.0.0")
-    st.caption("Built with Python & Streamlit")
+    st.info("● SQLite Connected")
+
+    st.warning("● Simulation Mode")
+
+    st.caption("Version 2.0")
+
+# ---------------- DATA ----------------
+
+events = get_events()
+
+df = pd.DataFrame(events)
+
+if not df.empty:
+    df["timestamp"] = pd.to_datetime(
+        df["timestamp"],
+        utc=True,
+        errors="coerce"
+    )
 
 # ---------------- HEADER ----------------
 
-col1, col2 = st.columns([3, 1])
+left, right = st.columns([3, 1])
 
-with col1:
-    st.markdown("# Cyber Security Operations Center")
+with left:
+    st.title("Security Operations Center")
     st.caption(
-        "Unified Cloud Monitoring | OSINT | Threat Intelligence"
+        "Real-time Security Event Monitoring & Threat Intelligence"
     )
 
-with col2:
-    st.markdown(
-        '<div style="text-align:right">'
-        '<span class="demo">DEMO MODE</span>'
-        '</div>',
-        unsafe_allow_html=True
-    )
+with right:
+    st.markdown("### 🟢 LIVE MONITORING")
+    st.caption("Refresh interval: 3 seconds")
 
 st.divider()
 
@@ -196,247 +141,321 @@ if page == "SOC Overview":
 
     st.subheader("Security Overview")
 
+    total = len(events)
+
+    critical = sum(
+        e["severity"] == "Critical" for e in events
+    )
+
+    high = sum(
+        e["severity"] == "High" for e in events
+    )
+
+    medium = sum(
+        e["severity"] == "Medium" for e in events
+    )
+
     c1, c2, c3, c4 = st.columns(4)
 
-    c1.metric("Total Events", "1,284", "+12.4%")
-    c2.metric("Critical Alerts", "08", "+2")
-    c3.metric("Active Threats", "14", "+4")
-    c4.metric("Protected Assets", "24", "100%")
+    c1.metric("Total Events", total)
+    c2.metric("Critical Alerts", critical)
+    c3.metric("High Alerts", high)
+    c4.metric("Medium Alerts", medium)
 
-    st.markdown("### Threat Analytics")
+    st.divider()
 
-    left, right = st.columns(2)
+    chart1, chart2 = st.columns(2)
 
-    with left:
+    with chart1:
 
-        severity = pd.DataFrame({
-            "Severity": ["Critical", "High", "Medium", "Low"],
-            "Count": [8, 22, 35, 49]
-        })
+        st.subheader("Threat Severity")
 
-        fig = px.pie(
-            severity,
-            names="Severity",
-            values="Count",
-            hole=0.65,
-            title="Threat Severity Distribution"
-        )
+        if not df.empty:
 
-        fig.update_layout(
-            template="plotly_dark",
-            paper_bgcolor="#080d18",
-            plot_bgcolor="#080d18",
-            font_color="#e6edf7"
-        )
-
-        st.plotly_chart(fig, use_container_width=True)
-
-    with right:
-
-        timeline = pd.DataFrame({
-            "Hour": ["09:00", "10:00", "11:00",
-                     "12:00", "13:00", "14:00"],
-            "Events": [12, 24, 18, 35, 29, 46]
-        })
-
-        fig2 = px.area(
-            timeline,
-            x="Hour",
-            y="Events",
-            title="Security Events Timeline"
-        )
-
-        fig2.update_traces(
-            line_color="#38bdf8",
-            fillcolor="rgba(56,189,248,0.15)"
-        )
-
-        fig2.update_layout(
-            template="plotly_dark",
-            paper_bgcolor="#080d18",
-            plot_bgcolor="#080d18"
-        )
-
-        st.plotly_chart(fig2, use_container_width=True)
-
-    st.markdown("### Recent Security Events")
-
-    st.dataframe(
-        df,
-        use_container_width=True,
-        hide_index=True
-    )
-
-# ---------------- CLOUD SECURITY ----------------
-
-elif page == "Cloud Security":
-
-    st.subheader("☁️ Cloud Security Monitoring")
-
-    st.info(
-        "AWS integration will be connected in Phase 5. "
-        "The current metrics are demonstration data."
-    )
-
-    a, b, c = st.columns(3)
-
-    a.metric("Cloud Resources", "24")
-    b.metric("Security Events", "156")
-    c.metric("IAM Alerts", "07")
-
-    st.markdown("### AWS Monitoring Modules")
-
-    st.markdown("""
-    - AWS CloudTrail Activity
-    - IAM Access Monitoring
-    - S3 Bucket Security
-    - Unauthorized API Activity
-    - Security Configuration Checks
-    """)
-
-    st.dataframe(
-        df[df["Module"].isin(["AWS", "Cloud Security"])],
-        use_container_width=True,
-        hide_index=True
-    )
-
-# ---------------- OSINT ----------------
-
-elif page == "OSINT Intelligence":
-
-    st.subheader("🌐 OSINT Intelligence Center")
-
-    st.write(
-        "Investigate IP addresses and collect threat intelligence."
-    )
-
-    ip = st.text_input(
-        "Enter an IP address",
-        placeholder="Example: 8.8.8.8"
-    )
-
-    if st.button("Investigate IP", type="primary"):
-
-        import ipaddress
-
-        try:
-            parsed = ipaddress.ip_address(ip.strip())
-
-            st.success("IP address format is valid.")
-
-            st.write("IP Address:", str(parsed))
-            st.write("IP Version:", parsed.version)
-            st.write(
-                "Address Type:",
-                "Private" if parsed.is_private else "Public / Non-private"
+            severity_data = (
+                df["severity"]
+                .value_counts()
+                .reset_index()
             )
 
-            st.info(
-                "External IP reputation lookup will be "
-                "implemented in a later phase."
+            severity_data.columns = [
+                "Severity", "Count"
+            ]
+
+            fig = px.pie(
+                severity_data,
+                names="Severity",
+                values="Count",
+                hole=0.65,
+                color="Severity",
+                color_discrete_map={
+                    "Critical": "#ef4444",
+                    "High": "#f97316",
+                    "Medium": "#eab308",
+                    "Low": "#22c55e"
+                }
             )
 
-        except ValueError:
-            st.error("Invalid IP address. Please try again.")
+            fig.update_layout(
+                template="plotly_dark",
+                paper_bgcolor="#080d18",
+                plot_bgcolor="#080d18"
+            )
 
-    st.markdown("### OSINT Capabilities")
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
 
-    st.markdown("""
-    - IP Reputation Analysis
-    - Domain Investigation
-    - DNS Intelligence
-    - Threat Intelligence Lookup
-    """)
+        else:
+            st.info("No events available yet.")
 
-# ---------------- THREAT DETECTION ----------------
+    with chart2:
 
-elif page == "Threat Detection":
+        st.subheader("Event Sources")
 
-    st.subheader("🚨 Threat Detection Center")
+        if not df.empty:
 
-    st.write("Detection rules and suspicious activity overview.")
+            source_data = (
+                df["source"]
+                .value_counts()
+                .reset_index()
+            )
 
-    suspicious = df[
-        df["Severity"].isin(["Critical", "High"])
-    ]
+            source_data.columns = [
+                "Source", "Count"
+            ]
 
-    st.metric(
-        "High Priority Events",
-        len(suspicious)
-    )
+            fig = px.bar(
+                source_data,
+                x="Source",
+                y="Count",
+                color="Source"
+            )
 
-    st.dataframe(
-        suspicious,
-        use_container_width=True,
-        hide_index=True
-    )
+            fig.update_layout(
+                template="plotly_dark",
+                paper_bgcolor="#080d18",
+                plot_bgcolor="#080d18",
+                showlegend=False
+            )
 
-    st.markdown("### Detection Rules")
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
 
-    st.markdown("""
-    1. Multiple failed login attempts
-    2. Suspicious IP activity
-    3. Unusual cloud access
-    4. Unauthorized API calls
-    5. Port scanning simulation
-    """)
+        else:
+            st.info("Waiting for incoming events.")
+
+    st.divider()
+
+    st.subheader("Recent Security Events")
+
+    if not df.empty:
+
+        display_df = df.drop(
+            columns=["id"],
+            errors="ignore"
+        )
+
+        st.dataframe(
+            display_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+        st.info(
+            "No security events detected. "
+            "Open Event Simulator to generate test events."
+        )
 
 # ---------------- EVENT EXPLORER ----------------
 
 elif page == "Event Explorer":
 
-    st.subheader("📋 Security Event Explorer")
+    st.subheader("Security Event Explorer")
 
-    search = st.text_input(
-        "Search by IP, event or module"
-    )
+    if not df.empty:
 
-    severity_filter = st.multiselect(
-        "Filter by Severity",
-        ["Critical", "High", "Medium", "Low"],
-        default=["Critical", "High", "Medium", "Low"]
-    )
+        search = st.text_input(
+            "Search IP, event type or source"
+        )
 
-    filtered = df[
-        df["Severity"].isin(severity_filter)
-    ]
+        severity_filter = st.multiselect(
+            "Severity Filter",
+            ["Critical", "High", "Medium", "Low"],
+            default=["Critical", "High", "Medium", "Low"]
+        )
 
-    if search:
-        filtered = filtered[
-            filtered.astype(str)
-            .apply(
-                lambda row: row.str.contains(
+        filtered = df[
+            df["severity"].isin(severity_filter)
+        ]
+
+        if search:
+
+            mask = filtered.astype(str).apply(
+                lambda col: col.str.contains(
                     search,
                     case=False,
                     na=False
-                ).any(),
-                axis=1
-            )
-        ]
+                )
+            ).any(axis=1)
 
-    st.dataframe(
-        filtered,
-        use_container_width=True,
-        hide_index=True
+            filtered = filtered[mask]
+
+        st.dataframe(
+            filtered,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.download_button(
+            "Download Event Report",
+            filtered.to_csv(index=False),
+            file_name="cybersentinel_report.csv",
+            mime="text/csv"
+        )
+
+    else:
+        st.info("No events available.")
+
+# ---------------- EVENT SIMULATOR ----------------
+
+elif page == "Event Simulator":
+
+    st.subheader("Security Event Simulator")
+
+    st.warning(
+        "DEMO MODE: Events generated here are simulated. "
+        "They do not represent actual attacks or AWS activity."
     )
 
-    csv = filtered.to_csv(index=False)
+    st.markdown("### Generate automatic test event")
 
-    st.download_button(
-        "Download Security Events CSV",
-        csv,
-        file_name="cybersentinel_events.csv",
-        mime="text/csv"
-    )
+    if st.button(
+        "⚡ Generate Security Event",
+        type="primary",
+        use_container_width=True
+    ):
+
+        event = generate_event()
+
+        event_id = insert_event(event)
+
+        st.success(
+            f"Event #{event_id} successfully recorded!"
+        )
+
+    st.divider()
+
+    st.markdown("### Create custom test event")
+
+    with st.form("custom_event_form"):
+
+        event_type = st.selectbox(
+            "Event Type",
+            [
+                "Multiple Failed Logins",
+                "Suspicious Login",
+                "Unusual Cloud Access",
+                "Port Scan Simulation",
+                "Normal DNS Request",
+                "Unauthorized API Request"
+            ]
+        )
+
+        source_ip = st.text_input(
+            "Source IP",
+            value="192.0.2.10"
+        )
+
+        source = st.selectbox(
+            "Event Source",
+            [
+                "Authentication",
+                "Cloud Simulation",
+                "Network Simulation",
+                "OSINT Simulation"
+            ]
+        )
+
+        submitted = st.form_submit_button(
+            "Submit Security Event"
+        )
+
+        if submitted:
+
+            try:
+
+                parsed_ip = ipaddress.ip_address(
+                    source_ip.strip()
+                )
+
+                event = create_custom_event(
+                    event_type,
+                    str(parsed_ip),
+                    source
+                )
+
+                event_id = insert_event(event)
+
+                st.success(
+                    f"Custom event #{event_id} recorded!"
+                )
+
+            except ValueError:
+
+                st.error(
+                    "Please enter a valid IP address."
+                )
+
+    st.divider()
+
+    st.markdown("### Database Management")
+
+    if st.button(
+        "Clear All Demonstration Events",
+        type="secondary"
+    ):
+
+        clear_events()
+
+        st.success("Demonstration events cleared.")
+
+        st.rerun()
+
+# ---------------- SYSTEM INFORMATION ----------------
+
+elif page == "System Information":
+
+    st.subheader("System Information")
+
+    st.write("Platform: CyberSentinel")
+
+    st.write("Application: Streamlit")
+
+    st.write("Database: SQLite")
+
+    st.write("Environment: Kali Linux")
+
+    st.write("Monitoring: Automatic refresh")
+
+    st.write("Event count:", get_event_count())
+
+    st.write("Data mode: Simulated demonstration events")
 
 # ---------------- FOOTER ----------------
 
 st.divider()
 
 st.caption(
-    "CyberSentinel | Unified Cloud Security & Threat Intelligence Platform"
+    "CyberSentinel v2.0 | "
+    "Real-Time SOC Monitoring Engine"
 )
 
 st.caption(
-    "Phase 1 | Local Development | Demonstration Data"
+    "Simulation environment | "
+    "No real attacks are performed"
 )
