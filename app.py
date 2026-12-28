@@ -1,4 +1,5 @@
-
+from services.osint_service import investigate_ip
+from services.domain_service import get_dns_records
 import streamlit as st
 import pandas as pd
 import plotly.express as px
@@ -12,13 +13,17 @@ from services.database import (
     get_events,
     get_event_count,
     update_event_status,
-    clear_events
+    clear_events,
+    get_alerts,
+    update_alert_status
 )
 
 from modules.event_engine import (
     generate_event,
     create_custom_event
 )
+
+from modules.threat_detection import record_event
 
 # ---------------- CONFIGURATION ----------------
 
@@ -90,6 +95,9 @@ with st.sidebar:
             "SOC Overview",
             "Event Explorer",
             "Event Simulator",
+            "OSINT Intelligence",
+            "Domain Intelligence",
+            "Threat Detection",
             "System Information"
         ]
     )
@@ -341,11 +349,15 @@ elif page == "Event Simulator":
     ):
 
         event = generate_event()
+        result = record_event(event)
 
-        event_id = insert_event(event)
+    st.success(
+        f"Event #{result['event_id']} recorded. "
+        f"Generated alerts: {len(result['alert_ids'])}"
+)
 
-        st.success(
-            f"Event #{event_id} successfully recorded!"
+    st.success(
+        f"Event #{event_id} successfully recorded!"
         )
 
     st.divider()
@@ -425,6 +437,336 @@ elif page == "Event Simulator":
         st.success("Demonstration events cleared.")
 
         st.rerun()
+
+
+# ---------------- OSINT INTELLIGENCE ----------------
+
+elif page == "OSINT Intelligence":
+
+    st.subheader("🌐 IP Threat Intelligence")
+
+    st.caption(
+        "Investigate public IP addresses using external threat intelligence."
+    )
+
+    st.info(
+        "Live API mode | AbuseIPDB"
+    )
+
+    with st.form("ip_investigation_form"):
+
+        target_ip = st.text_input(
+            "Target IP Address",
+            placeholder="Example: 8.8.8.8"
+        )
+
+        max_age = st.selectbox(
+            "Report History",
+            [30, 60, 90, 180, 365],
+            index=2
+        )
+
+        investigate = st.form_submit_button(
+            "🔍 Investigate IP",
+            type="primary"
+        )
+
+    if investigate:
+
+        try:
+
+            with st.spinner(
+                "Querying threat intelligence database..."
+            ):
+
+                result = investigate_ip(
+                    target_ip,
+                    max_age
+                )
+
+            st.session_state["osint_result"] = result
+
+        except (ValueError, RuntimeError) as error:
+
+            st.error(str(error))
+
+    result = st.session_state.get("osint_result")
+
+    if result:
+
+        st.divider()
+
+        st.markdown("### Investigation Results")
+
+        if result["risk"] == "Critical":
+            st.error("CRITICAL RISK DETECTED")
+
+        elif result["risk"] == "High":
+            st.warning("HIGH RISK DETECTED")
+
+        elif result["risk"] == "Medium":
+            st.warning("MEDIUM RISK")
+
+        else:
+            st.success("LOW ABUSE CONFIDENCE")
+
+        c1, c2, c3 = st.columns(3)
+
+        c1.metric(
+            "Abuse Confidence",
+            f'{result["score"]}%'
+        )
+
+        c2.metric(
+            "Total Reports",
+            result["total_reports"]
+        )
+
+        c3.metric(
+            "Risk Classification",
+            result["risk"]
+        )
+
+        st.progress(
+            result["score"] / 100
+        )
+
+        st.markdown("### IP Information")
+
+        details = {
+            "IP Address": result["ip"],
+            "Country Code": result["country"],
+            "ISP": result["isp"],
+            "Domain": result["domain"],
+            "Usage Type": result["usage"],
+            "Tor Exit Node": str(result["is_tor"]),
+            "Last Reported": result["last_reported"] or "Unknown"
+        }
+
+        st.dataframe(
+            pd.DataFrame(
+                details.items(),
+                columns=["Attribute", "Value"]
+            ),
+            hide_index=True,
+            use_container_width=True
+        )
+
+        st.caption(
+            "Source: AbuseIPDB. Risk classification uses "
+            "CyberSentinel's configured thresholds."
+        )
+
+
+# ---------------- DOMAIN INTELLIGENCE ----------------
+
+elif page == "Domain Intelligence":
+
+    st.subheader("🔎 Domain Intelligence Center")
+
+    st.caption(
+        "DNS reconnaissance and domain infrastructure analysis."
+    )
+
+    with st.form("domain_form"):
+
+        domain = st.text_input(
+            "Target Domain",
+            placeholder="example.com"
+        )
+
+        submitted = st.form_submit_button(
+            "Investigate Domain",
+            type="primary"
+        )
+
+    if submitted:
+
+        try:
+
+            with st.spinner("Resolving DNS records..."):
+
+                dns_results = get_dns_records(domain)
+
+            st.session_state["domain_result"] = {
+                "domain": domain,
+                "records": dns_results
+            }
+
+        except ValueError as error:
+
+            st.error(str(error))
+
+    domain_result = st.session_state.get(
+        "domain_result"
+    )
+
+    if domain_result:
+
+        st.divider()
+
+        st.markdown(
+            f'### Results: {domain_result["domain"]}'
+        )
+
+        records = domain_result["records"]
+
+        a, b, c = st.columns(3)
+
+        a.metric("IPv4 Records", len(records["A"]))
+        b.metric("IPv6 Records", len(records["AAAA"]))
+        c.metric("Mail Servers", len(records["MX"]))
+
+        for record_type, values in records.items():
+
+            with st.expander(
+                f"{record_type} Records ({len(values)})",
+                expanded=True
+            ):
+
+                if values:
+
+                    for value in values:
+                        st.code(value)
+
+                else:
+                    st.caption(
+                        "No records returned."
+                    )
+
+        st.caption(
+            "DNS results are point-in-time observations, "
+            "not proof that a domain is malicious or safe."
+        )
+
+
+# ---------------- THREAT DETECTION ----------------
+
+elif page == "Threat Detection":
+
+    st.subheader("🚨 Security Incident Center")
+
+    st.caption(
+        "Automated event correlation and security alert management."
+    )
+
+    alerts = get_alerts()
+
+    alert_df = pd.DataFrame(alerts)
+
+    if not alert_df.empty:
+
+        critical = sum(
+            a["severity"] == "Critical"
+            and a["status"] != "Resolved"
+            for a in alerts
+        )
+
+        high = sum(
+            a["severity"] == "High"
+            and a["status"] != "Resolved"
+            for a in alerts
+        )
+
+        open_count = sum(
+            a["status"] == "Open"
+            for a in alerts
+        )
+
+        c1, c2, c3 = st.columns(3)
+
+        c1.metric("Critical Alerts", critical)
+        c2.metric("High Alerts", high)
+        c3.metric("Open Incidents", open_count)
+
+        st.divider()
+
+        st.markdown("### Detection Alerts")
+
+        st.dataframe(
+            alert_df.drop(
+                columns=["fingerprint"],
+                errors="ignore"
+            ),
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.divider()
+
+        st.markdown("### Manage Incident")
+
+        selectable_alerts = {
+            f"#{a['id']} - {a['title']}": a["id"]
+            for a in alerts
+        }
+
+        selected_label = st.selectbox(
+            "Select incident",
+            list(selectable_alerts.keys())
+        )
+
+        selected_id = selectable_alerts[selected_label]
+
+        new_status = st.selectbox(
+            "Update incident status",
+            ["Open", "Investigating", "Resolved"]
+        )
+
+        if st.button(
+            "Update Incident",
+            type="primary"
+        ):
+
+            update_alert_status(
+                selected_id,
+                new_status
+            )
+
+            st.success("Incident status updated.")
+
+            st.rerun()
+
+    else:
+
+        st.info(
+            "No security alerts yet. "
+            "Generate events in Event Simulator to test detection rules."
+        )
+
+    st.divider()
+
+    st.markdown("### Active Detection Rules")
+
+    rules = pd.DataFrame([
+        {
+            "Rule": "Brute Force Detection",
+            "Condition": "5 failed logins within 5 minutes",
+            "Severity": "High"
+        },
+        {
+            "Rule": "Critical Event Detection",
+            "Condition": "Critical severity event",
+            "Severity": "Critical"
+        },
+        {
+            "Rule": "API Security Detection",
+            "Condition": "Unauthorized API request",
+            "Severity": "Critical"
+        },
+        {
+            "Rule": "Cloud Anomaly Detection",
+            "Condition": "Unusual cloud access",
+            "Severity": "High"
+        }
+    ])
+
+    st.dataframe(
+        rules,
+        use_container_width=True,
+        hide_index=True
+    )
+
 
 # ---------------- SYSTEM INFORMATION ----------------
 
