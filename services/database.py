@@ -46,6 +46,13 @@ def initialize_database():
         """)
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS aws_processed_events (
+                event_id TEXT PRIMARY KEY,
+                processed_at TEXT NOT NULL
+            )
+        """)
+
+        conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_event_timestamp
             ON security_events(timestamp)
         """)
@@ -183,3 +190,29 @@ def update_alert_status(alert_id, status):
             SET status = ?
             WHERE id = ?
         """, (status, alert_id))
+def get_processed_aws_event_ids():
+
+    with get_connection() as conn:
+
+        rows = conn.execute("""
+            SELECT event_id
+            FROM aws_processed_events
+        """).fetchall()
+
+        return {row["event_id"] for row in rows}
+
+
+def mark_aws_event_processed(event_id):
+
+    with get_connection() as conn:
+
+        conn.execute("""
+            INSERT OR IGNORE INTO aws_processed_events (
+                event_id,
+                processed_at
+            )
+            VALUES (?, ?)
+        """, (
+            event_id,
+            datetime.now(timezone.utc).isoformat()
+        ))

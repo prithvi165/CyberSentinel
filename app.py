@@ -1,3 +1,8 @@
+from services.aws_detection import analyze_aws_events
+from services.aws_service import (
+    get_aws_events,
+    analyze_new_aws_events
+)
 from services.osint_service import investigate_ip
 from services.domain_service import get_dns_records
 import streamlit as st
@@ -98,7 +103,8 @@ with st.sidebar:
             "OSINT Intelligence",
             "Domain Intelligence",
             "Threat Detection",
-            "System Information"
+            "System Information",
+            "AWS Cloud Monitoring"
         ]
     )
 
@@ -768,6 +774,180 @@ elif page == "Threat Detection":
     )
 
 
+# ---------------- AWS CLOUD MONITORING ----------------
+
+elif page == "AWS Cloud Monitoring":
+
+    st.subheader("☁️ AWS Cloud Security Monitoring")
+
+    st.caption(
+        "Live AWS CloudTrail events stored in DynamoDB."
+    )
+
+    if st.button("Refresh AWS Events"):
+        st.rerun()
+
+    result = get_aws_events(limit=100)
+
+    if not result["success"]:
+
+        st.error(
+            f"AWS connection error: {result['error']}"
+        )
+
+    else:
+
+        events = result["events"]
+
+        # Run detection against retrieved AWS records
+        detection_result = analyze_new_aws_events(limit=100)
+
+        if detection_result["success"]:
+
+            new_alert_ids = detection_result["alerts"]
+
+            st.info(
+                f"New AWS events processed: "
+                f"{detection_result['processed']}"
+            )
+
+            if new_alert_ids:
+                st.warning(
+                    f"{len(new_alert_ids)} new AWS security alert(s) generated."
+                )
+
+        else:
+            st.error(
+                f"AWS detection error: {detection_result['error']}"
+            )
+
+        if new_alert_ids:
+            st.warning(
+                f"{len(new_alert_ids)} new AWS security alert(s) generated."
+            )
+
+        st.success(
+            f"AWS DynamoDB connected | "
+            f"{result['count']} records retrieved"
+        )
+
+        if events:
+
+            df = pd.DataFrame(events)
+
+            critical_count = sum(
+                e.get("severity") == "Critical"
+                for e in events
+            )
+
+            high_count = sum(
+                e.get("severity") == "High"
+                for e in events
+            )
+
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric(
+                "AWS Events",
+                result["count"]
+            )
+
+            col2.metric(
+                "High Severity",
+                high_count
+            )
+
+            col3.metric(
+                "Critical Severity",
+                critical_count
+            )
+
+            st.divider()
+
+            st.markdown("### AWS Event Explorer")
+
+            severity_options = [
+                "All",
+                "Low",
+                "High",
+                "Critical"
+            ]
+
+            selected_severity = st.selectbox(
+                "Filter by severity",
+                severity_options
+            )
+
+            if selected_severity != "All":
+
+                df = df[
+                    df["severity"] == selected_severity
+                ]
+
+            display_columns = [
+                "timestamp",
+                "eventName",
+                "eventSource",
+                "sourceIPAddress",
+                "awsRegion",
+                "severity",
+                "userArn"
+            ]
+
+            available_columns = [
+                c for c in display_columns
+                if c in df.columns
+            ]
+
+            st.dataframe(
+                df[available_columns],
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.download_button(
+                "Download AWS Events CSV",
+                df.to_csv(index=False),
+                file_name="cybersentinel_aws_events.csv",
+                mime="text/csv"
+            )
+
+        else:
+
+            st.info(
+                "No AWS events found yet. "
+                "Check CloudTrail and DynamoDB."
+            )
+
+        st.divider()
+
+        st.markdown("### AWS Security Incidents")
+
+        all_alerts = get_alerts()
+
+        aws_alerts = [
+           alert for alert in all_alerts
+           if alert["rule_name"].startswith("AWS - ")
+        ]
+
+        if aws_alerts:
+
+            aws_alert_df = pd.DataFrame(aws_alerts)
+
+            st.dataframe(
+                aws_alert_df.drop(
+                    columns=["fingerprint"],
+                    errors="ignore"
+                ),
+                use_container_width=True,
+                hide_index=True
+            )
+
+        else:
+
+            st.info(
+                "No AWS security incidents detected yet."
+        )
 # ---------------- SYSTEM INFORMATION ----------------
 
 elif page == "System Information":
