@@ -1,7 +1,29 @@
+# Python
 venv/
 __pycache__/
 *.pyc
+
+# Environment and secrets
 .env
+.env.*
+!.env.example
 .streamlit/secrets.toml
+.aws/
+*.pem
+*.key
+
+# Logs and OS files
 *.log
 .DS_Store
+
+# Local databases and test data
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+data/
+
+# Backups and duplicate workspace
+backups/
+CyberSentinel/

@@ -104,7 +104,8 @@ with st.sidebar:
             "Domain Intelligence",
             "Threat Detection",
             "System Information",
-            "AWS Cloud Monitoring"
+            "AWS Cloud Monitoring",
+            "Advanced SOC Analytics"
         ]
     )
 
@@ -119,6 +120,9 @@ with st.sidebar:
     st.warning("● Simulation Mode")
 
     st.caption("Version 2.0")
+
+if page == "Advanced SOC Analytics":
+    st.switch_page("pages/6_Advanced_SOC_Analytics.py")
 
 # ---------------- DATA ----------------
 
@@ -153,49 +157,52 @@ st.divider()
 
 if page == "SOC Overview":
 
-    st.subheader("Security Overview")
+    import sqlite3
 
-    total = len(events)
+    st.subheader("Security Operations Dashboard")
+    st.caption("Live security events, alerts and correlated incidents")
 
-    critical = sum(
-        e["severity"] == "Critical" for e in events
-    )
+    conn = sqlite3.connect("data/cybersentinel.db")
+    conn.row_factory = sqlite3.Row
 
-    high = sum(
-        e["severity"] == "High" for e in events
-    )
+    alerts = conn.execute(
+        "SELECT * FROM security_alerts ORDER BY created_at DESC"
+    ).fetchall()
 
-    medium = sum(
-        e["severity"] == "Medium" for e in events
-    )
+    incidents = conn.execute(
+        "SELECT * FROM security_incidents ORDER BY updated_at DESC"
+    ).fetchall()
 
-    c1, c2, c3, c4 = st.columns(4)
+    alert_df = pd.DataFrame([dict(a) for a in alerts])
+    incident_df = pd.DataFrame([dict(i) for i in incidents])
 
-    c1.metric("Total Events", total)
-    c2.metric("Critical Alerts", critical)
-    c3.metric("High Alerts", high)
-    c4.metric("Medium Alerts", medium)
+    total_events = len(events)
+    total_alerts = len(alerts)
+    critical = sum(a["severity"] == "Critical" for a in alerts)
+    high = sum(a["severity"] == "High" for a in alerts)
+    medium = sum(a["severity"] == "Medium" for a in alerts)
+    open_incidents = sum(i["status"] == "Open" for i in incidents)
+
+    conn.close()
+
+    st.markdown("### Security Operations KPIs")
+
+    c1, c2, c3, c4, c5 = st.columns(5)
+    c1.metric("Total Events", total_events)
+    c2.metric("Security Alerts", total_alerts)
+    c3.metric("Critical Alerts", critical)
+    c4.metric("High Alerts", high)
+    c5.metric("Open Incidents", open_incidents)
 
     st.divider()
 
     chart1, chart2 = st.columns(2)
 
     with chart1:
-
-        st.subheader("Threat Severity")
-
-        if not df.empty:
-
-            severity_data = (
-                df["severity"]
-                .value_counts()
-                .reset_index()
-            )
-
-            severity_data.columns = [
-                "Severity", "Count"
-            ]
-
+        st.subheader("Alert Severity Distribution")
+        if not alert_df.empty:
+            severity_data = alert_df["severity"].value_counts().reset_index()
+            severity_data.columns = ["Severity", "Count"]
             fig = px.pie(
                 severity_data,
                 names="Severity",
@@ -209,81 +216,78 @@ if page == "SOC Overview":
                     "Low": "#22c55e"
                 }
             )
-
             fig.update_layout(
                 template="plotly_dark",
                 paper_bgcolor="#080d18",
                 plot_bgcolor="#080d18"
             )
-
-            st.plotly_chart(
-                fig,
-                use_container_width=True
-            )
-
+            st.plotly_chart(fig, use_container_width=True)
         else:
-            st.info("No events available yet.")
+            st.info("No security alerts recorded.")
 
     with chart2:
-
-        st.subheader("Event Sources")
-
-        if not df.empty:
-
-            source_data = (
-                df["source"]
-                .value_counts()
-                .reset_index()
-            )
-
-            source_data.columns = [
-                "Source", "Count"
-            ]
-
+        st.subheader("Incident Risk Monitoring")
+        if not incident_df.empty:
+            risk_data = incident_df["risk_level"].value_counts().reset_index()
+            risk_data.columns = ["Risk Level", "Incidents"]
             fig = px.bar(
-                source_data,
-                x="Source",
-                y="Count",
-                color="Source"
+                risk_data,
+                x="Risk Level",
+                y="Incidents",
+                color="Risk Level",
+                color_discrete_map={
+                    "Critical": "#ef4444",
+                    "High": "#f97316",
+                    "Medium": "#eab308",
+                    "Low": "#22c55e"
+                }
             )
-
             fig.update_layout(
                 template="plotly_dark",
                 paper_bgcolor="#080d18",
                 plot_bgcolor="#080d18",
                 showlegend=False
             )
-
-            st.plotly_chart(
-                fig,
-                use_container_width=True
-            )
-
+            st.plotly_chart(fig, use_container_width=True)
         else:
-            st.info("Waiting for incoming events.")
+            st.info("No correlated incidents available.")
 
     st.divider()
 
-    st.subheader("Recent Security Events")
-
-    if not df.empty:
-
-        display_df = df.drop(
-            columns=["id"],
-            errors="ignore"
-        )
-
+    st.subheader("Recent Security Alerts")
+    if not alert_df.empty:
+        columns = [
+            "id", "title", "severity", "source_ip",
+            "rule_name", "status", "created_at"
+        ]
         st.dataframe(
-            display_df,
+            alert_df[columns],
             use_container_width=True,
             hide_index=True
         )
-
     else:
-        st.info(
-            "No security events detected. "
-            "Open Event Simulator to generate test events."
+        st.info("No security alerts detected.")
+
+    st.divider()
+
+    st.subheader("Incident Monitoring")
+    if not incident_df.empty:
+        columns = [
+            "id", "title", "source_ip", "risk_score",
+            "risk_level", "status", "last_seen"
+        ]
+        st.dataframe(
+            incident_df[columns],
+            use_container_width=True,
+            hide_index=True
         )
+    else:
+        st.info("No correlated incidents detected.")
+
+    st.caption(
+        "CyberSentinel | SQLite-backed SOC monitoring | "
+        "Alert and incident counts reflect stored database records."
+    )
 
 # ---------------- EVENT EXPLORER ----------------
 
@@ -353,17 +357,11 @@ elif page == "Event Simulator":
         type="primary",
         use_container_width=True
     ):
-
         event = generate_event()
         result = record_event(event)
-
-    st.success(
+        st.success(
         f"Event #{result['event_id']} recorded. "
         f"Generated alerts: {len(result['alert_ids'])}"
-)
-
-    st.success(
-        f"Event #{event_id} successfully recorded!"
         )
 
     st.divider()
