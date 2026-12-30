@@ -1,0 +1,29 @@
+flowchart TD
+    subgraph AWS["AWS Cloud Environment"]
+        CT["AWS CloudTrail"]
+        EB["Amazon EventBridge"]
+        LF["AWS Lambda Collector"]
+        DB["Amazon DynamoDB"]
+        CT --> EB
+        EB --> LF
+        LF --> DB
+    end
+
+    subgraph LOCAL["CyberSentinel Local Platform"]
+        SIM["Security Event Simulator"]
+        OSINT["OSINT Intelligence"]
+        DET["Threat Detection Engine"]
+        SQLITE[("SQLite Database")]
+        SOC["Streamlit SOC Dashboard"]
+        ANALYTICS["Advanced SOC Analytics"]
+        INCIDENTS["Incident Management"]
+
+        SIM --> DET
+        OSINT --> DET
+        DET --> SQLITE
+        SQLITE --> SOC
+        SQLITE --> ANALYTICS
+        SQLITE --> INCIDENTS
+    end
+
+    DB -. "AWS event collection / retrieval" .-> SQLITE
